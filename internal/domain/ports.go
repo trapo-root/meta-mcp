@@ -74,6 +74,8 @@ type LongLivedToken struct {
 
 // TokenStatus is what /debug_token says about a stored token.
 type TokenStatus struct {
+	Type                string
+	AppID               string
 	Valid               bool
 	ExpiresAt           time.Time
 	DataAccessExpiresAt time.Time

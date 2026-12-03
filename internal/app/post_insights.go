@@ -14,6 +14,10 @@ import (
 // Graph API, post_impressions, post_impressions_unique, post_impressions_organic,
 // post_engaged_users and post_activity are all rejected with code 100.
 var DefaultPostMetrics = []string{
+	"post_media_view",
+	"post_total_media_view_unique",
+	"comments",
+	"shares",
 	"post_clicks",
 	"post_reactions_by_type_total",
 	"post_reactions_like_total",

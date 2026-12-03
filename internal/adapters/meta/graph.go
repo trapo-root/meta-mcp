@@ -22,12 +22,12 @@ const (
 	// post_impressions, post_impressions_unique, post_impressions_organic,
 	// post_engaged_users and post_activity, and rejects the entire expansion
 	// as soon as one of them appears.
-	postFields = "id,message,created_time,permalink_url," +
-		"insights.metric(post_clicks,post_reactions_by_type_total)"
+	postFields = "id,message,created_time,permalink_url,comments.limit(0).summary(true),shares," +
+		"insights.metric(post_media_view,post_total_media_view_unique,post_clicks,post_reactions_by_type_total)"
 	// postFieldsPlain drops the expansion entirely. It is the fallback when
 	// Meta refuses the inlined metrics, so a deprecated metric costs the
 	// caller its numbers rather than the whole listing.
-	postFieldsPlain = "id,message,created_time,permalink_url"
+	postFieldsPlain = "id,message,created_time,permalink_url,comments.limit(0).summary(true),shares"
 	commentFields   = "id,from{name},message,created_time"
 	// pageRatingFields is the rating summary carried by the Page node itself.
 	pageRatingFields = "overall_star_rating,rating_count"
@@ -75,6 +75,9 @@ func (i insightItem) toInsight() domain.Insight {
 	}
 	if len(out.Values) == 0 && len(i.TotalValue.Value) > 0 {
 		out.Values = append(out.Values, domain.InsightValue{Value: i.TotalValue.Value})
+	}
+	if len(i.TotalValue.Breakdowns) > 0 {
+		out.Breakdowns, _ = json.Marshal(i.TotalValue.Breakdowns)
 	}
 	return out
 }
@@ -167,7 +170,15 @@ type postItem struct {
 	Message      string `json:"message"`
 	CreatedTime  string `json:"created_time"`
 	PermalinkURL string `json:"permalink_url"`
-	Insights     struct {
+	Comments     struct {
+		Summary struct {
+			TotalCount *int64 `json:"total_count"`
+		} `json:"summary"`
+	} `json:"comments"`
+	Shares struct {
+		Count *int64 `json:"count"`
+	} `json:"shares"`
+	Insights struct {
 		Data []insightItem `json:"data"`
 	} `json:"insights"`
 }
@@ -187,9 +198,15 @@ func (c *Client) PagePosts(ctx context.Context, pageToken, pageID string, since 
 		if ge, ok := domain.AsGraphError(err); !ok || ge.Code != codeUnsupportedMetric {
 			return nil, fmt.Errorf("publications de la page: %w", err)
 		}
-		params.Set("fields", postFieldsPlain)
+		params.Set("fields", postFieldsPlain+",insights.metric(post_clicks,post_reactions_by_type_total)")
 		if items, err = c.collect(ctx, pageToken, pageID+"/posts", params, limit); err != nil {
-			return nil, fmt.Errorf("publications de la page: %w", err)
+			if ge, ok := domain.AsGraphError(err); !ok || ge.Code != codeUnsupportedMetric {
+				return nil, fmt.Errorf("publications de la page: %w", err)
+			}
+			params.Set("fields", postFieldsPlain)
+			if items, err = c.collect(ctx, pageToken, pageID+"/posts", params, limit); err != nil {
+				return nil, fmt.Errorf("publications de la page: %w", err)
+			}
 		}
 	}
 
@@ -204,6 +221,8 @@ func (c *Client) PagePosts(ctx context.Context, pageToken, pageID string, since 
 			CreatedTime: item.CreatedTime,
 			Message:     item.Message,
 			Permalink:   item.PermalinkURL,
+			Comments:    item.Comments.Summary.TotalCount,
+			Shares:      item.Shares.Count,
 		}
 		for _, in := range item.Insights.Data {
 			switch in.Name {
@@ -213,6 +232,10 @@ func (c *Client) PagePosts(ctx context.Context, pageToken, pageID string, since 
 				post.Reactions = firstMetricValue(in)
 			case "post_video_views":
 				post.VideoViews = firstMetricValue(in)
+			case "post_media_view":
+				post.Views = optionalMetricValue(in)
+			case "post_total_media_view_unique":
+				post.Reach = optionalMetricValue(in)
 			}
 		}
 		posts = append(posts, post)
@@ -286,9 +309,11 @@ var timeSeriesIGMetrics = map[string]bool{
 // therefore split into two requests and merged back, so the caller never has
 // to know about the distinction.
 func (c *Client) IGAccountInsights(ctx context.Context, pageToken, igUserID string, metrics []string, since, until time.Time) (domain.InsightSet, error) {
-	var totals, series []string
+	var totals, series, follows []string
 	for _, m := range metrics {
-		if timeSeriesIGMetrics[m] {
+		if m == "follows_and_unfollows" {
+			follows = append(follows, m)
+		} else if timeSeriesIGMetrics[m] {
 			series = append(series, m)
 		} else {
 			totals = append(totals, m)
@@ -297,6 +322,15 @@ func (c *Client) IGAccountInsights(ctx context.Context, pageToken, igUserID stri
 
 	path := igUserID + "/insights"
 	out := domain.InsightSet{Insights: []domain.Insight{}}
+	if len(follows) > 0 {
+		base := unixParams(url.Values{"period": {"day"}, "metric_type": {"total_value"}, "breakdown": {"follow_type"}}, since, until)
+		set, err := c.insightsWithFallback(ctx, pageToken, path, base, follows)
+		if err != nil {
+			return domain.InsightSet{}, fmt.Errorf("Instagram follower movements: %w", err)
+		}
+		out.Insights = append(out.Insights, set.Insights...)
+		out.Rejected = append(out.Rejected, set.Rejected...)
+	}
 
 	if len(totals) > 0 {
 		base := unixParams(url.Values{
@@ -425,6 +459,18 @@ func (c *Client) IGMedia(ctx context.Context, pageToken, igUserID string, since 
 // firstMetricValue extracts the single number carried by a post or media
 // insight. post_reactions_by_type_total returns an object keyed by reaction
 // type, which is summed.
+func optionalMetricValue(in insightItem) *int64 {
+	raw := in.TotalValue.Value
+	if len(in.Values) > 0 {
+		raw = in.Values[0].Value
+	}
+	var number *int64
+	if json.Unmarshal(raw, &number) != nil {
+		return nil
+	}
+	return number
+}
+
 func firstMetricValue(in insightItem) int64 {
 	var raw json.RawMessage
 	switch {

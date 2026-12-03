@@ -18,7 +18,7 @@ import (
 
 const (
 	serverName    = "metasocial-mcp"
-	serverVersion = "v1.1.0"
+	serverVersion = "v1.2.0-reporting"
 	serverTitle   = "Facebook & Instagram organique"
 )
 
@@ -31,6 +31,10 @@ type deps struct {
 // New builds the MCP server with every tool registered.
 func New(svc *app.Service, logger *slog.Logger) *mcp.Server {
 	d := &deps{svc: svc, logger: logger}
+	serverInstructions := instructions
+	if svc.ReadOnly() {
+		serverInstructions = reportingInstructions
+	}
 
 	// The icon and the website travel in serverInfo, which is how a client
 	// shows this server as itself rather than as a generic entry. Both are
@@ -47,17 +51,32 @@ func New(svc *app.Service, logger *slog.Logger) *mcp.Server {
 			Sizes:    []string{"512x512"},
 		}},
 	}, &mcp.ServerOptions{
-		Instructions: instructions,
+		Instructions: serverInstructions,
 	})
 
 	d.registerResources(srv)
 	d.registerPrompts(srv)
 	d.registerReadTools(srv)
 	d.registerDetailTools(srv)
-	d.registerWriteTools(srv)
-	d.registerModerationTools(srv)
+	d.registerReportingTools(srv)
+	if !svc.ReadOnly() {
+		d.registerWriteTools(srv)
+		d.registerModerationTools(srv)
+	}
 	return srv
 }
+
+const reportingInstructions = `Read-only reporting for the authenticated user's Facebook Pages and Instagram accounts.
+Start with list_pages. For historical reports use reporting_status and reporting_history, following next_after_id until exhausted.
+Use ig_story_history for the latest observation per Story, and ig_account_profile for current followers_count.
+Report missing dates, rejected metrics, suppressed counts and incomplete collection explicitly.
+Account daily unique reach must not be summed to calculate monthly unique reach.
+ig_account_month contains a requested month aggregate when Meta supports that interval.
+Post and media counters are lifetime observations at captured_at. Differences require comparable snapshots at both boundaries.
+Follower totals show net change. follows_and_unfollows can provide available movement breakdowns.
+Report stored dates in the configured reporting timezone and preserve API end_time boundaries.
+Use live tools to supplement supported current data, and distinguish it from archived observations.
+reporting_status shows system-token health separately from personal login diagnostics.`
 
 const instructions = `Serveur MCP pour les Pages Facebook et les comptes Instagram professionnels
 de l'utilisateur connecté.

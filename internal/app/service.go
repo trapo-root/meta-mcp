@@ -24,9 +24,13 @@ const LoginStateTTL = 10 * time.Minute
 // Service implements the MCP tools. Every method takes the tenant id resolved
 // from the bearer token, and no method can reach data outside that tenant.
 type Service struct {
-	store domain.TenantStore
-	graph domain.GraphClient
-	clock domain.Clock
+	reporting        domain.ReportingStore
+	readOnly         bool
+	reportingEnabled bool
+	reportingOptions ReportingOptions
+	store            domain.TenantStore
+	graph            domain.GraphClient
+	clock            domain.Clock
 	// publicURL is the base URL of this server, used to build the
 	// reconnection link.
 	publicURL string
@@ -34,6 +38,16 @@ type Service struct {
 	// connection_status to spot a permission the user did not grant.
 	requiredScopes []string
 }
+
+// ConfigureReporting is called once during startup, before handlers are served.
+func (s *Service) ConfigureReporting(store domain.ReportingStore, readOnly bool, enabled bool, opts ReportingOptions) {
+	s.reporting = store
+	s.readOnly = readOnly
+	s.reportingEnabled = enabled
+	s.reportingOptions = opts
+}
+
+func (s *Service) ReadOnly() bool { return s.readOnly }
 
 // NewService wires the tool use cases.
 func NewService(store domain.TenantStore, graph domain.GraphClient, clk domain.Clock, publicURL string, requiredScopes []string) *Service {
@@ -49,22 +63,26 @@ func NewService(store domain.TenantStore, graph domain.GraphClient, clk domain.C
 // PageView is what the tools return about a page. It deliberately carries no
 // token.
 type PageView struct {
-	PageID     string `json:"page_id"`
-	Name       string `json:"name"`
-	IGUserID   string `json:"ig_user_id,omitempty"`
-	IGUsername string `json:"ig_username,omitempty"`
-	SyncedAt   string `json:"synced_at"`
+	PageID           string `json:"page_id"`
+	Name             string `json:"name"`
+	IGUserID         string `json:"ig_user_id,omitempty"`
+	IGUsername       string `json:"ig_username,omitempty"`
+	SyncedAt         string `json:"synced_at"`
+	SystemConnection bool   `json:"system_connection"`
+	BusinessOwned    bool   `json:"business_owned"`
 }
 
 func toPageViews(pages []domain.Page) []PageView {
 	out := make([]PageView, 0, len(pages))
 	for _, p := range pages {
 		out = append(out, PageView{
-			PageID:     p.PageID,
-			Name:       p.Name,
-			IGUserID:   p.IGUserID,
-			IGUsername: p.IGUsername,
-			SyncedAt:   p.SyncedAt.UTC().Format(time.RFC3339),
+			PageID:           p.PageID,
+			Name:             p.Name,
+			IGUserID:         p.IGUserID,
+			IGUsername:       p.IGUsername,
+			SyncedAt:         p.SyncedAt.UTC().Format(time.RFC3339),
+			SystemConnection: p.SystemConnection,
+			BusinessOwned:    strings.HasPrefix(p.TenantID, "business:"),
 		})
 	}
 	return out

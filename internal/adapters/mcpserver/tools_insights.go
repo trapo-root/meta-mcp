@@ -20,7 +20,7 @@ func (d *deps) registerDetailTools(srv *mcp.Server) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "page_post_insights",
 		Title:       "Statistiques d'une publication",
-		Description: "Statistiques détaillées d'une publication de Page Facebook : impressions, impressions uniques, clics, réactions par type, vues vidéo. Plus complet que les trois chiffres agrégés de page_posts.",
+		Description: "Facebook post metrics including media views, unique media viewers, comments, shares, clicks, reactions and video views. Unique media viewers are the API metric, and may differ from Business Suite reach. Unavailable metrics are listed in rejected.",
 		Annotations: readOnly(),
 	}, d.toolPagePostInsights)
 
@@ -66,7 +66,7 @@ func (d *deps) toolConnectionStatus(ctx context.Context, req *mcp.CallToolReques
 type PostInsightsArgs struct {
 	PostID  string   `json:"post_id" jsonschema:"Identifiant de la publication, tel que renvoyé par page_posts."`
 	PageID  string   `json:"page_id,omitempty" jsonschema:"Page propriétaire. Facultatif : déduit de post_id, ou de la seule page connectée."`
-	Metrics []string `json:"metrics,omitempty" jsonschema:"Métriques à lire. Par défaut: post_impressions, post_impressions_unique, post_clicks, post_reactions_by_type_total, post_video_views."`
+	Metrics []string `json:"metrics,omitempty" jsonschema:"Default metrics include post_media_view, post_total_media_view_unique, comments, shares, post_clicks, post_reactions_by_type_total, post_reactions_like_total, post_video_views."`
 }
 
 func (d *deps) toolPagePostInsights(ctx context.Context, req *mcp.CallToolRequest, args PostInsightsArgs) (*mcp.CallToolResult, any, error) {

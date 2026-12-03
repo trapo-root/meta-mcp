@@ -31,13 +31,14 @@ func (t *Tenant) TokenExpiresWithin(now time.Time, window time.Duration) bool {
 // Page is a Facebook Page owned by a tenant, together with the Instagram
 // Business/Creator account linked to it, when there is one.
 type Page struct {
-	TenantID   string    `json:"-"`
-	PageID     string    `json:"page_id"`
-	Name       string    `json:"name"`
-	IGUserID   string    `json:"ig_user_id,omitempty"`
-	IGUsername string    `json:"ig_username,omitempty"`
-	PageToken  string    `json:"-"` // page access token, never serialized
-	SyncedAt   time.Time `json:"synced_at"`
+	TenantID         string    `json:"-"`
+	PageID           string    `json:"page_id"`
+	Name             string    `json:"name"`
+	IGUserID         string    `json:"ig_user_id,omitempty"`
+	IGUsername       string    `json:"ig_username,omitempty"`
+	PageToken        string    `json:"-"` // page access token, never serialized
+	SyncedAt         time.Time `json:"synced_at"`
+	SystemConnection bool      `json:"system_connection"`
 }
 
 // HasInstagram reports whether an Instagram account is linked to the page.

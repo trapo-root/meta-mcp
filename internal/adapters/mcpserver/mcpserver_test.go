@@ -52,7 +52,7 @@ type serverHarness struct {
 	url   string
 }
 
-func newServerHarness(t *testing.T) *serverHarness {
+func newServerHarness(t *testing.T, reportingOnly ...bool) *serverHarness {
 	t.Helper()
 	cipher, err := crypto.New(bytes.Repeat([]byte{11}, 32))
 	if err != nil {
@@ -87,6 +87,9 @@ func newServerHarness(t *testing.T) *serverHarness {
 
 	graph := &fakeGraph{}
 	svc := app.NewService(store, graph, testClock{}, "https://mcp.example.re", []string{"pages_show_list", "instagram_basic"})
+	svc.ConfigureReporting(store, len(reportingOnly) > 0 && reportingOnly[0], false, app.ReportingOptions{
+		Location: time.UTC, BackfillDays: 3, ContentDays: 90, ContentLimit: 500,
+	})
 	handler := Handler(
 		New(svc, slog.New(slog.DiscardHandler)),
 		func(token string) (string, time.Time, error) {

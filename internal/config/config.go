@@ -62,18 +62,25 @@ const (
 
 // Config is the validated configuration of the process.
 type Config struct {
-	PublicURL       string
-	ListenAddr      string
-	DBPath          string
-	TokenCipherKey  []byte
-	JWTSigningKey   []byte
-	MetaAppID       string
-	MetaAppSecret   string
-	GraphVersion    string
-	MetaScopes      string
-	AccessTokenTTL  time.Duration
-	RefreshTokenTTL time.Duration
-	LogFormat       string
+	ReadOnly                bool
+	ReportingEnabled        bool
+	ReportingTimezone       string
+	ReportingBackfillDays   int
+	ReportingContentDays    int
+	ReportingContentLimit   int
+	StoryWebhookVerifyToken string
+	PublicURL               string
+	ListenAddr              string
+	DBPath                  string
+	TokenCipherKey          []byte
+	JWTSigningKey           []byte
+	MetaAppID               string
+	MetaAppSecret           string
+	GraphVersion            string
+	MetaScopes              string
+	AccessTokenTTL          time.Duration
+	RefreshTokenTTL         time.Duration
+	LogFormat               string
 
 	// GraphBaseURL and DialogBaseURL override the Meta endpoints. Empty in
 	// production, where the client uses graph.facebook.com and
@@ -183,6 +190,9 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("%s doit ressembler à v26.0, pas %q", EnvMetaGraphVersion, cfg.GraphVersion)
 	}
 
+	if err := cfg.loadReporting(); err != nil {
+		return nil, err
+	}
 	return cfg, nil
 }
 

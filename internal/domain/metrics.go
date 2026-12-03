@@ -9,10 +9,11 @@ import (
 // data point is left as raw JSON because Meta returns integers, floats and
 // objects under the same field.
 type Insight struct {
-	Metric string         `json:"metric"`
-	Period string         `json:"period"`
-	Title  string         `json:"title,omitempty"`
-	Values []InsightValue `json:"values"`
+	Metric     string          `json:"metric"`
+	Period     string          `json:"period"`
+	Title      string          `json:"title,omitempty"`
+	Values     []InsightValue  `json:"values"`
+	Breakdowns json.RawMessage `json:"breakdowns,omitempty"`
 }
 
 // InsightValue is a single data point of an Insight.
@@ -49,6 +50,10 @@ type Post struct {
 	Clicks      int64  `json:"clicks"`
 	Reactions   int64  `json:"reactions"`
 	VideoViews  int64  `json:"video_views,omitempty"`
+	Views       *int64 `json:"views"`
+	Reach       *int64 `json:"reach"`
+	Comments    *int64 `json:"comments"`
+	Shares      *int64 `json:"shares"`
 }
 
 // PageRatings is what page_ratings returns: the public rating summary of a

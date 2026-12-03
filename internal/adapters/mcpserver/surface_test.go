@@ -16,6 +16,7 @@ var allTools = []string{
 	// detail and diagnostics
 	"connection_status", "page_post_insights", "ig_media_insights",
 	"ig_stories", "page_scheduled_posts",
+	"reporting_history", "ig_story_history", "reporting_status", "ig_account_profile",
 	// write
 	"page_publish_post", "page_reply_comment", "ig_publish", "ig_reply_comment",
 	// moderation

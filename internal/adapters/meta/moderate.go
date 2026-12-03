@@ -97,9 +97,40 @@ func (c *Client) DeleteObject(ctx context.Context, pageToken, objectID string) e
 
 // PostInsights reads the metrics of a single Page post.
 func (c *Client) PostInsights(ctx context.Context, pageToken, postID string, metrics []string) (domain.InsightSet, error) {
-	set, err := c.insightsWithFallback(ctx, pageToken, postID+"/insights", url.Values{}, metrics)
+	var insightMetrics, counts []string
+	for _, metric := range metrics {
+		if metric == "comments" || metric == "shares" {
+			counts = append(counts, metric)
+		} else {
+			insightMetrics = append(insightMetrics, metric)
+		}
+	}
+	set, err := c.insightsWithFallback(ctx, pageToken, postID+"/insights", url.Values{}, insightMetrics)
 	if err != nil {
 		return domain.InsightSet{}, fmt.Errorf("statistiques de la publication: %w", err)
+	}
+	if len(counts) > 0 {
+		var item postItem
+		if err := c.get(ctx, pageToken, postID, url.Values{
+			"fields": {"comments.limit(0).summary(true),shares"},
+		}, &item); err != nil {
+			return domain.InsightSet{}, err
+		}
+		for _, name := range counts {
+			value := item.Shares.Count
+			if name == "comments" {
+				value = item.Comments.Summary.TotalCount
+			}
+			if value == nil {
+				set.Rejected = append(set.Rejected, name)
+				continue
+			}
+			raw, _ := json.Marshal(*value)
+			set.Insights = append(set.Insights, domain.Insight{
+				Metric: name, Period: "lifetime",
+				Values: []domain.InsightValue{{Value: raw}},
+			})
+		}
 	}
 	return set, nil
 }

@@ -52,6 +52,18 @@ Ne publie rien. Ce bilan est une lecture seule : n'appelle aucun outil d'écritu
 Ne compare que des périodes de même longueur, et dis-le si les données manquent
 pour un mois.`, page, month)
 
+	if d.svc.ReadOnly() {
+		body = fmt.Sprintf(`Prepare the monthly social reporting summary for Page %s for %s.
+1. Confirm the Page using list_pages and check reporting_status for coverage and collection failures.
+2. Read reporting_history for the month and comparison month. Follow every next_after_id.
+3. Use ig_account_month for supported month-wide Instagram aggregates. Daily unique reach cannot be summed.
+4. Include ig_story_history, follower totals, Facebook post views, unique media viewers, comments and shares.
+5. Separate posts published during the month from activity observed during the month. Lifetime snapshots are not monthly increments.
+6. Calculate follower net change only from available boundary snapshots, and distinguish it from follows_and_unfollows.
+7. Mark missing dates, unsupported metrics, unknown publication dates and suppressed -1 values. Do not substitute zeros.
+8. Write the report in the user's requested language, including metric definitions and collection cutoff times.
+Use read-only tools.`, page, month)
+	}
 	return promptResult("Bilan mensuel", body), nil
 }
 

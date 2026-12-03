@@ -1,0 +1,59 @@
+package meta
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func TestFollowerMovementsPreserveBreakdowns(t *testing.T) {
+	g := newFakeGraph(t)
+	g.handle("GET /ig-1/insights", func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Query().Get("breakdown") != "follow_type" || req.URL.Query().Get("metric_type") != "total_value" {
+			t.Error("follower movement breakdown was not requested")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"data":[{"name":"follows_and_unfollows","period":"day","total_value":{"value":14,"breakdowns":[{"dimension_keys":["follow_type"],"results":[{"dimension_values":["FOLLOW"],"value":10},{"dimension_values":["UNFOLLOW"],"value":4}]}]}}]}`))
+	})
+	set, err := g.newTestClient().IGAccountInsights(t.Context(), "token", "ig-1", []string{"follows_and_unfollows"}, testSince, testUntil)
+	if err != nil || len(set.Insights) != 1 || !strings.Contains(string(set.Insights[0].Breakdowns), "UNFOLLOW") {
+		t.Fatal("movement breakdown was lost", set, err)
+	}
+}
+
+func TestOptionalPostCountsDistinguishNullFromZero(t *testing.T) {
+	for _, body := range []string{`{}`, `{"total_value":{"value":null}}`} {
+		var item insightItem
+		if err := json.Unmarshal([]byte(body), &item); err != nil {
+			t.Fatal(err)
+		}
+		if optionalMetricValue(item) != nil {
+			t.Fatal("missing counter reported as zero")
+		}
+	}
+	var zero insightItem
+	if err := json.Unmarshal([]byte(`{"total_value":{"value":0}}`), &zero); err != nil {
+		t.Fatal(err)
+	}
+	if value := optionalMetricValue(zero); value == nil || *value != 0 {
+		t.Fatal("real zero was lost")
+	}
+}
+
+func TestPostInsightsReadsNewViewsAndSeparateCounts(t *testing.T) {
+	g := newFakeGraph(t)
+	g.handle("GET /post-1/insights", func(w http.ResponseWriter, req *http.Request) {
+		if strings.Contains(req.URL.Query().Get("metric"), "comments") || strings.Contains(req.URL.Query().Get("metric"), "shares") {
+			t.Error("post count fields sent as insights metrics")
+		}
+		w.Write([]byte(`{"data":[{"name":"post_media_view","period":"lifetime","values":[{"value":100}]},{"name":"post_total_media_view_unique","period":"lifetime","values":[{"value":80}]}]}`))
+	})
+	g.handle("GET /post-1", func(w http.ResponseWriter, req *http.Request) {
+		w.Write([]byte(`{"comments":{"summary":{"total_count":7}},"shares":{"count":3}}`))
+	})
+	set, err := g.newTestClient().PostInsights(t.Context(), "token", "post-1", []string{"post_media_view", "post_total_media_view_unique", "comments", "shares"})
+	if err != nil || len(set.Insights) != 4 || len(set.Rejected) != 0 {
+		t.Fatal("new post metrics failed", set, err)
+	}
+}

@@ -13,5 +13,9 @@ func (s *Service) SyncPages(ctx context.Context, tenantID string) ([]PageView, e
 	if err != nil {
 		return nil, err
 	}
+	pages, err = s.store.ListPages(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
 	return toPageViews(pages), nil
 }

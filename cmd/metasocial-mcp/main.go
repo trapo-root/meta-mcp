@@ -78,7 +78,7 @@ func run() error {
 		Issuer:          cfg.PublicURL,
 		Resource:        cfg.MCPResourceURL(),
 		SigningKey:      cfg.JWTSigningKey,
-		LoginPath:       "/meta/login",
+		LoginPath:       cfg.PublicURL + "/meta/login",
 		AccessTokenTTL:  cfg.AccessTokenTTL,
 		RefreshTokenTTL: cfg.RefreshTokenTTL,
 	}, logger)
@@ -93,6 +93,12 @@ func run() error {
 		Scopes:      cfg.MetaScopes,
 	})
 
+	if err := bindSystemPage(ctx, store, graph); err != nil {
+		return err
+	}
+	if os.Getenv("BIND_SYSTEM_PAGE") == "true" {
+		return nil
+	}
 	login := app.NewLoginService(store, graph, clock.System{}, cfg.IsMetaUserAllowed)
 	go refreshLoop(ctx, login, logger)
 
@@ -103,6 +109,20 @@ func run() error {
 	}, logger)
 
 	svc := app.NewService(store, graph, clock.System{}, cfg.PublicURL, cfg.ScopeList())
+	location, _ := time.LoadLocation(cfg.ReportingTimezone)
+	reportingOptions := app.ReportingOptions{
+		Location: location, BackfillDays: cfg.ReportingBackfillDays,
+		ContentDays: cfg.ReportingContentDays, ContentLimit: cfg.ReportingContentLimit,
+	}
+	svc.ConfigureReporting(store, cfg.ReadOnly, cfg.ReportingEnabled, reportingOptions)
+	if cfg.ReportingEnabled {
+		reporter := app.NewReporter(store, graph, logger, reportingOptions)
+		go reporter.Run(ctx)
+	}
+	var storyWebhook http.Handler
+	if cfg.StoryWebhookVerifyToken != "" {
+		storyWebhook = httpserver.StoryWebhook(store, cfg.MetaAppSecret, cfg.StoryWebhookVerifyToken, location)
+	}
 	mcpHandler := mcpserver.Handler(
 		mcpserver.New(svc, logger),
 		func(token string) (string, time.Time, error) {
@@ -126,6 +146,7 @@ func run() error {
 		MetaCallback:              metaHandlers.CallbackHandler(),
 		MetaDataDeletion:          metaHandlers.DataDeletionHandler(),
 		MetaDeauthorize:           metaHandlers.DeauthorizeHandler(),
+		StoryWebhook:              storyWebhook,
 		Icon:                      web.IconHandler(),
 		Privacy:                   metaHandlers.PrivacyHandler(),
 		MCP:                       mcpHandler,

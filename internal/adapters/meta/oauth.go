@@ -102,6 +102,8 @@ func (c *Client) DebugToken(ctx context.Context, token string) (domain.TokenStat
 	}
 
 	status := domain.TokenStatus{
+		Type:   resp.Data.Type,
+		AppID:  resp.Data.AppID,
 		Valid:  resp.Data.IsValid,
 		Scopes: resp.Data.Scopes,
 		Reason: resp.Data.Error.Message,

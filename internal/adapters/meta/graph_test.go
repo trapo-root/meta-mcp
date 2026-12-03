@@ -341,8 +341,8 @@ func TestPagePostsFallsBackWhenInlineInsightsAreRefused(t *testing.T) {
 	if posts[0].Clicks != 0 || posts[0].Reactions != 0 {
 		t.Fatalf("des chiffres sont apparus sans insights: %+v", posts[0])
 	}
-	if n := len(g.calls("/page-1/posts")); n != 2 {
-		t.Fatalf("%d appels, attendu 2 (avec puis sans insights)", n)
+	if n := len(g.calls("/page-1/posts")); n != 3 {
+		t.Fatalf("%d calls, expected rich metrics, legacy metrics, then plain fields", n)
 	}
 }
 

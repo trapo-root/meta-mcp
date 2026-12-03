@@ -148,8 +148,9 @@ func (s *Store) scanTenant(sc scanner) (*domain.Tenant, error) {
 // updated_at rather than on every sweep.
 func (s *Store) TenantsDueForTokenRefresh(ctx context.Context, expiringBefore, uncheckedBefore time.Time) ([]domain.Tenant, error) {
 	const q = tenantColumns + ` FROM tenants
-		WHERE (user_token_expires_at > 0 AND user_token_expires_at < ?)
-		   OR (user_token_expires_at = 0 AND updated_at < ?)
+		WHERE meta_user_id NOT LIKE 'business:%' AND
+		((user_token_expires_at > 0 AND user_token_expires_at < ?)
+		   OR (user_token_expires_at = 0 AND updated_at < ?))
 		ORDER BY user_token_expires_at`
 	rows, err := s.db.QueryContext(ctx, q, expiringBefore.Unix(), uncheckedBefore.Unix())
 	if err != nil {
@@ -200,8 +201,8 @@ func (s *Store) DeleteTenant(ctx context.Context, id string) error {
 
 // ----- pages -----
 
-// ReplacePages makes the stored pages of a tenant match the given slice
-// exactly: pages the user no longer administers disappear.
+// ReplacePages refreshes personally authorized Pages while retaining explicit
+// operator-managed business bindings independently of personal authorization.
 func (s *Store) ReplacePages(ctx context.Context, tenantID string, pages []domain.Page) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -209,12 +210,17 @@ func (s *Store) ReplacePages(ctx context.Context, tenantID string, pages []domai
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx, `DELETE FROM pages WHERE tenant_id = ?`, tenantID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM pages WHERE tenant_id = ?
+		AND NOT EXISTS(SELECT 1 FROM system_page_tokens c
+		WHERE c.tenant_id=pages.tenant_id AND c.page_id=pages.page_id)`, tenantID); err != nil {
 		return fmt.Errorf("clear pages: %w", err)
 	}
 	const insert = `INSERT INTO pages
 		(tenant_id, page_id, name, ig_user_id, ig_username, page_token_enc, synced_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(tenant_id,page_id) DO UPDATE SET
+		name=excluded.name,ig_user_id=excluded.ig_user_id,ig_username=excluded.ig_username,
+		page_token_enc=excluded.page_token_enc,synced_at=excluded.synced_at`
 	for _, p := range pages {
 		enc, err := s.cipher.Encrypt(p.PageToken)
 		if err != nil {
@@ -234,9 +240,15 @@ func (s *Store) ReplacePages(ctx context.Context, tenantID string, pages []domai
 
 // ListPages returns every page of a tenant, ordered by name.
 func (s *Store) ListPages(ctx context.Context, tenantID string) ([]domain.Page, error) {
-	const q = `SELECT page_id, name, ig_user_id, ig_username, page_token_enc, synced_at
-		FROM pages WHERE tenant_id = ? ORDER BY name`
-	rows, err := s.db.QueryContext(ctx, q, tenantID)
+	const q = `SELECT p.page_id, p.name, p.ig_user_id, p.ig_username,
+        COALESCE(c.token_enc, p.page_token_enc), p.synced_at, c.page_id IS NOT NULL, p.tenant_id
+        FROM pages p LEFT JOIN system_page_tokens c ON c.tenant_id=p.tenant_id AND c.page_id=p.page_id
+        WHERE (p.tenant_id = ? AND NOT EXISTS(
+			SELECT 1 FROM business_page_access a WHERE a.tenant_id=? AND a.page_id=p.page_id))
+		OR EXISTS(SELECT 1 FROM business_page_access a WHERE a.tenant_id=?
+			AND a.owner_tenant_id=p.tenant_id AND a.page_id=p.page_id)
+		ORDER BY p.name`
+	rows, err := s.db.QueryContext(ctx, q, tenantID, tenantID, tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("select pages: %w", err)
 	}
@@ -259,9 +271,12 @@ func (s *Store) ListPages(ctx context.Context, tenantID string) ([]domain.Page, 
 // PageByID loads one page of one tenant. A page id belonging to another
 // tenant yields ErrNotFound, which is the whole isolation guarantee.
 func (s *Store) PageByID(ctx context.Context, tenantID, pageID string) (*domain.Page, error) {
-	const q = `SELECT page_id, name, ig_user_id, ig_username, page_token_enc, synced_at
-		FROM pages WHERE tenant_id = ? AND page_id = ?`
-	row := s.db.QueryRowContext(ctx, q, tenantID, pageID)
+	const q = `SELECT p.page_id, p.name, p.ig_user_id, p.ig_username,
+        COALESCE(c.token_enc, p.page_token_enc), p.synced_at, c.page_id IS NOT NULL, p.tenant_id
+        FROM pages p LEFT JOIN system_page_tokens c ON c.tenant_id=p.tenant_id AND c.page_id=p.page_id
+        WHERE p.tenant_id = COALESCE((SELECT owner_tenant_id FROM business_page_access
+			WHERE tenant_id=? AND page_id=?),?) AND p.page_id = ?`
+	row := s.db.QueryRowContext(ctx, q, tenantID, pageID, tenantID, pageID)
 	p, err := s.scanPage(row, tenantID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.ErrNotFound
@@ -280,7 +295,7 @@ func (s *Store) scanPage(sc scanner, tenantID string) (*domain.Page, error) {
 		enc      []byte
 		syncedAt int64
 	)
-	if err := sc.Scan(&p.PageID, &p.Name, &igID, &igName, &enc, &syncedAt); err != nil {
+	if err := sc.Scan(&p.PageID, &p.Name, &igID, &igName, &enc, &syncedAt, &p.SystemConnection, &p.TenantID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
@@ -290,7 +305,6 @@ func (s *Store) scanPage(sc scanner, tenantID string) (*domain.Page, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decrypt page token: %w", err)
 	}
-	p.TenantID = tenantID
 	p.IGUserID = igID.String
 	p.IGUsername = igName.String
 	p.PageToken = token
