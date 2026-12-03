@@ -50,7 +50,7 @@ func (g *reportingGraphStub) IGProfile(context.Context, string, string) (domain.
 	return domain.IGProfile{ID: "ig", FollowersCount: &count}, nil
 }
 func (g *reportingGraphStub) IGStories(context.Context, string, string) ([]domain.Media, error) {
-	return []domain.Media{{MediaID: "123456", Timestamp: time.Now().Add(-2 * time.Hour).Format(time.RFC3339)}}, nil
+	return []domain.Media{{MediaID: "123456", Timestamp: time.Now().Add(-2 * time.Hour).Format("2006-01-02T15:04:05-0700")}}, nil
 }
 
 func TestCollectorPersistsHistoryAndResumesWithoutDuplicating(t *testing.T) {

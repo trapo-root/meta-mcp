@@ -318,6 +318,9 @@ func (r *Reporter) stories(ctx context.Context, page domain.Page) error {
 	for _, story := range stories {
 		start, err := time.Parse(time.RFC3339, story.Timestamp)
 		if err != nil {
+			start, err = time.Parse("2006-01-02T15:04:05-0700", story.Timestamp)
+		}
+		if err != nil {
 			problems = append(problems, errors.New("story timestamp missing"))
 			continue
 		}
