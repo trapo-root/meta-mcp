@@ -135,7 +135,12 @@ volume, plus that binding file. The process binds the connection and exits befor
 starting HTTP or the token refresh worker. No listening port is required.
 
 ```bash
-docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges +  --env-file /etc/organic-social-media/server.env +  --env-file /etc/organic-social-media/runtime.env +  --env-file /etc/organic-social-media/system-binding.env +  --mount type=volume,source=organic-social-media-data,target=/data +  organic-social-media:reporting
+docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --env-file /etc/organic-social-media/server.env \
+  --env-file /etc/organic-social-media/runtime.env \
+  --env-file /etc/organic-social-media/system-binding.env \
+  --mount type=volume,source=organic-social-media-data,target=/data \
+  organic-social-media:reporting
 ```
 
 Stop the collector service before binding. The command must run only after a
