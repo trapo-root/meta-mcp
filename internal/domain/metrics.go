@@ -28,6 +28,7 @@ type InsightValue struct {
 type InsightSet struct {
 	Insights []Insight `json:"insights"`
 	Rejected []string  `json:"rejected,omitempty"`
+	Missing  []string  `json:"missing,omitempty"`
 }
 
 // InsightMeta describes a metric this server knows how to request.

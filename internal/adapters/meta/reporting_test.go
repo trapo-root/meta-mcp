@@ -57,3 +57,46 @@ func TestPostInsightsReadsNewViewsAndSeparateCounts(t *testing.T) {
 		t.Fatal("new post metrics failed", set, err)
 	}
 }
+
+func TestPostSharesOmittedNullAndZero(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		body    string
+		missing bool
+	}{
+		{"omitted", `{}`, true},
+		{"null", `{"shares":{"count":null}}`, true},
+		{"zero", `{"shares":{"count":0}}`, false},
+		{"positive", `{"shares":{"count":3}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newFakeGraph(t)
+			g.handle("GET /post-1", func(w http.ResponseWriter, req *http.Request) {
+				if !strings.Contains(req.URL.Query().Get("fields"), "shares") {
+					t.Error("post shares field not requested")
+				}
+				w.Write([]byte(tc.body))
+			})
+			set, err := g.newTestClient().PostInsights(t.Context(), "token", "post-1", []string{"shares"})
+			if err != nil || len(set.Rejected) != 0 {
+				t.Fatal("successful field response marked rejected", set, err)
+			}
+			if tc.missing {
+				if len(set.Missing) != 1 || set.Missing[0] != "shares" || len(set.Insights) != 0 {
+					t.Fatal("unavailable shares count not preserved", set)
+				}
+			} else {
+				if len(set.Missing) != 0 || len(set.Insights) != 1 || len(set.Insights[0].Values) != 1 {
+					t.Fatal("explicit shares count lost", set)
+				}
+				want := "0"
+				if tc.name == "positive" {
+					want = "3"
+				}
+				if string(set.Insights[0].Values[0].Value) != want {
+					t.Fatal("explicit shares count changed", set)
+				}
+			}
+		})
+	}
+}

@@ -122,7 +122,9 @@ func (c *Client) PostInsights(ctx context.Context, pageToken, postID string, met
 				value = item.Comments.Summary.TotalCount
 			}
 			if value == nil {
-				set.Rejected = append(set.Rejected, name)
+				// A successful field read may omit a counter. This does not mean
+				// Meta rejected it, and it must not be converted into zero.
+				set.Missing = append(set.Missing, name)
 				continue
 			}
 			raw, _ := json.Marshal(*value)

@@ -82,6 +82,13 @@ API metric and may differ from the Business Suite label. Views include whichever
 organic and paid distribution Meta returns. An organic-only paid breakdown
 needs separate supported metric configuration and validation.
 
+Facebook comments and shares are read from the post fields, not requested as
+insight metrics. If Meta returns a successful response without shares.count,
+the read result lists shares in missing, not rejected. Stored snapshots retain
+missing_metrics and partial status. An explicit count of zero remains zero.
+Older stored snapshots keep the labels captured by the previous version; this
+change does not rewrite historical observations.
+
 followers_count snapshots support observed net growth. follows_and_unfollows
 preserves Meta's movement breakdown where available. Missing and suppressed
 values remain distinguishable from zero. A follower total unavailable before
@@ -136,6 +143,7 @@ starting HTTP or the token refresh worker. No listening port is required.
 
 ```bash
 docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --tmpfs /tmp:rw,noexec,nosuid,size=32m,mode=1777 \
   --env-file /etc/organic-social-media/server.env \
   --env-file /etc/organic-social-media/runtime.env \
   --env-file /etc/organic-social-media/system-binding.env \
@@ -155,6 +163,36 @@ principal is excluded from personal-token renewal. Expiring system credentials
 still need rotation. Validate business_owned, system_connection and token health
 with reporting_status and an actual read. Expiry-free credentials remain subject
 to Meta's account and permission policies.
+
+For WJ Tan's existing Trapo Malaysia connection, repeat the operator binding
+with WJ's internal tenant ID after confirming his existing access to Page
+727651770703941. Reuse the protected system-user credentials; a new Meta token
+or Claude connector is not needed. Inspect and validate a database copy first,
+then stop the live collector and take a fresh verified backup before binding.
+The writable /tmp mount above is required when SQLite moves a larger archive
+inside the read-only container. It is temporary and limited to this command.
+
+Pass the selected tenant explicitly after the environment files so a saved
+SYSTEM_TENANT_ID for another user cannot select the wrong connection:
+
+```bash
+docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --tmpfs /tmp:rw,noexec,nosuid,size=32m,mode=1777 \
+  --env-file /etc/organic-social-media/server.env \
+  --env-file /etc/organic-social-media/runtime.env \
+  --env-file /etc/organic-social-media/system-binding.env \
+  --env BIND_SYSTEM_PAGE=true \
+  --env SYSTEM_TENANT_ID=<verified-wj-tenant-id> \
+  --mount type=volume,source=organic-social-media-data,target=/data \
+  <verified-running-image>
+```
+
+Substitute both angle-bracket placeholders before running the command. After
+restarting the collector, verify through WJ's authenticated connection that
+reporting_status returns business_owned=true, system_connection=true and
+system_token_valid=true. Check his history and a live Instagram read, then
+confirm Syahmi's access and the single business-owned collector still work.
+The local code change alone does not migrate a production user's connection.
 
 Before rollout, record the running image ID and container options. Back up the
 SQLite database using SQLite's online backup API, together with protected
