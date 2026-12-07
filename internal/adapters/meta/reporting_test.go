@@ -100,3 +100,21 @@ func TestPostSharesOmittedNullAndZero(t *testing.T) {
 		})
 	}
 }
+
+func TestReportingPostListingAvoidsExpandedInsightsAndDetectsTruncation(t *testing.T) {
+	g := newFakeGraph(t)
+	g.handle("GET /page-1/posts", func(w http.ResponseWriter, req *http.Request) {
+		if strings.Contains(req.URL.Query().Get("fields"), "insights") {
+			http.Error(w, `{"error":{"code":1,"message":"Please reduce the amount of data"}}`, http.StatusInternalServerError)
+			return
+		}
+		if req.URL.Query().Get("since") == "" {
+			t.Error("reporting window omitted")
+		}
+		w.Write([]byte(`{"data":[{"id":"post-1","message":"first","shares":{"count":0}},{"id":"post-2"}]}`))
+	})
+	posts, truncated, err := g.newTestClient().ReportingPagePosts(t.Context(), "token", "page-1", testSince, 1)
+	if err != nil || !truncated || len(posts) != 1 || posts[0].PostID != "post-1" || posts[0].Shares == nil || *posts[0].Shares != 0 {
+		t.Fatal("plain reporting listing or coverage detection failed", posts, truncated, err)
+	}
+}

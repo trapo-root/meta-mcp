@@ -57,12 +57,34 @@ func (c *Client) SystemPage(ctx context.Context, token, id string) (domain.Page,
 }
 
 func (c *Client) ReportingPagePosts(ctx context.Context, token, id string, since time.Time, limit int) ([]domain.Post, bool, error) {
-	posts, err := c.PagePosts(ctx, token, id, since, limit+1)
-	truncated := len(posts) > limit
-	if truncated {
-		posts = posts[:limit]
+	// The collector reads each post's insights separately. Expanding them on
+	// the listing duplicates work and can make Meta reject the whole page as
+	// too large before any posts can be archived.
+	params := unixParams(url.Values{
+		"fields": {postFieldsPlain},
+		"limit":  {strconv.Itoa(pageSize(limit))},
+	}, since, time.Time{})
+	items, err := c.collect(ctx, token, id+"/posts", params, limit+1)
+	if err != nil {
+		return nil, false, err
 	}
-	return posts, truncated, err
+	truncated := len(items) > limit
+	if truncated {
+		items = items[:limit]
+	}
+	posts := make([]domain.Post, 0, len(items))
+	for _, raw := range items {
+		var item postItem
+		if err := json.Unmarshal(raw, &item); err != nil {
+			return nil, false, err
+		}
+		posts = append(posts, domain.Post{
+			PostID: item.ID, CreatedTime: item.CreatedTime, Message: item.Message,
+			Permalink: item.PermalinkURL, Comments: item.Comments.Summary.TotalCount,
+			Shares: item.Shares.Count,
+		})
+	}
+	return posts, truncated, nil
 }
 
 func (c *Client) ReportingIGMedia(ctx context.Context, token, id string, since time.Time, limit int) ([]domain.Media, bool, error) {
